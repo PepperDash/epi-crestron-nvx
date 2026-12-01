@@ -35,6 +35,14 @@ public class FactoryMetadataTests
     }
 
     [Fact]
+    public void DmNaxAudIoFactory_Sets_MinimumEssentialsFrameworkVersion_Via_Shared_Const()
+    {
+        var source = AssemblyFixture.FindSourceForClass("DmNaxAudIoFactory");
+        source.Should().NotBeNull();
+        source!.Should().Contain("MinimumEssentialsFrameworkVersion = NvxBaseDeviceFactory<DmNaxAudIo>.MinumumEssentialsVersion");
+    }
+
+    [Fact]
     public void SharedMinimumEssentialsVersionConst_Matches_Expected()
     {
         var source = AssemblyFixture.FindSourceForClass("NvxBaseDeviceFactory");
@@ -55,6 +63,7 @@ public class FactoryMetadataTests
     [InlineData("NvxMockDeviceFactory", "MockNvxDevice")]
     [InlineData("NvxDirectorFactory", "xiodirector")]
     [InlineData("NvxApplicationFactory", "dynnvx")]
+    [InlineData("DmNaxAudIoFactory", "dmnaxaudio")]
     public void Factory_Source_Contains_TypeName(string factoryClassName, string typeName)
     {
         var source = AssemblyFixture.FindSourceForClass(factoryClassName);
