@@ -21,7 +21,7 @@ public class FactoryDiscoveryTests
     [Fact]
     public void Factory_Count_Matches_Expected()
     {
-        AssemblyFixture.FindFactoryTypes().Should().HaveCount(9);
+        AssemblyFixture.FindFactoryTypes().Should().HaveCount(10);
     }
 
     [Theory]
@@ -34,6 +34,7 @@ public class FactoryDiscoveryTests
     [InlineData("NvxMockDeviceFactory")]
     [InlineData("NvxDirectorFactory")]
     [InlineData("NvxApplicationFactory")]
+    [InlineData("DmNaxAudIoFactory")]
     public void Factory_Exists_ByName(string factoryClassName)
     {
         var factories = AssemblyFixture.FindFactoryTypes();
