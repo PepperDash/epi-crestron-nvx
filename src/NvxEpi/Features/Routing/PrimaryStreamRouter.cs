@@ -153,7 +153,8 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     /// Essentials runs an AudioVideo route as an audio route followed by a video route, so the
     /// audio half arrives while the receiver is still on its previous video source. A request
     /// that doesn't match the current video is remembered and completed if the video then
-    /// routes to the same transmitter; otherwise the audio is left unchanged.
+    /// routes to the same transmitter; otherwise the audio is left unchanged, with a warning
+    /// once the video half of an AV route has had time to complete it.
     /// </remarks>
     private void RoutePrimaryOnlyAudio(IStream tx, IStreamWithHardware rx)
     {
@@ -176,9 +177,11 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             return;
         }
 
+        var pending = new PendingPrimaryAudio(tx.Key);
+
         lock (_pendingPrimaryAudio)
         {
-            _pendingPrimaryAudio[rx.Key] = tx.Key;
+            _pendingPrimaryAudio[rx.Key] = pending;
         }
 
         this.LogDebug(
@@ -186,6 +189,26 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             rx.Key,
             tx.Key,
             tx.Key
+        );
+
+        // the video half of an AV route runs straight after this, so only warn if the request
+        // is still waiting once that has had time to complete it
+        pending.Timer.Elapsed += (sender, args) => WarnIfStillPending(rx, pending);
+        pending.Timer.Start();
+    }
+
+    private void WarnIfStillPending(IStream rx, PendingPrimaryAudio pending)
+    {
+        lock (_pendingPrimaryAudio)
+        {
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var current) || current != pending)
+                return;
+        }
+
+        this.LogWarning(
+            "{rx} is configured for primary stream audio only. Audio from {tx} does not match its video source, leaving audio unchanged",
+            rx.Key,
+            pending.TxKey
         );
     }
 
@@ -196,16 +219,33 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     {
         lock (_pendingPrimaryAudio)
         {
-            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var pendingTxKey))
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var pending))
                 return false;
 
             _pendingPrimaryAudio.Remove(rx.Key);
+            pending.Timer.Dispose();
 
-            return tx != null && pendingTxKey == tx.Key;
+            return tx != null && pending.TxKey == tx.Key;
         }
     }
 
-    private readonly Dictionary<string, string> _pendingPrimaryAudio = new();
+    private readonly Dictionary<string, PendingPrimaryAudio> _pendingPrimaryAudio = new();
+
+    /// <summary>
+    /// An audio-only request waiting for a primary-only receiver's video to route to its transmitter
+    /// </summary>
+    private sealed class PendingPrimaryAudio
+    {
+        public PendingPrimaryAudio(string txKey)
+        {
+            TxKey = txKey;
+            Timer = new System.Timers.Timer(1000) { AutoReset = false };
+        }
+
+        public string TxKey { get; }
+
+        public System.Timers.Timer Timer { get; }
+    }
 
     private void UpdateCurrentRoutes(IStream tx, IStream rx)
     {
