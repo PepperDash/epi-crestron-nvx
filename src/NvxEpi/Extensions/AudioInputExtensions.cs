@@ -1,6 +1,8 @@
 using Crestron.SimplSharpPro.DM.Streaming;
 using NvxEpi.Abstractions;
+using NvxEpi.Abstractions.Hardware;
 using NvxEpi.Abstractions.InputSwitching;
+using NvxEpi.Abstractions.SecondaryAudio;
 using PepperDash.Core.Logging;
 
 namespace NvxEpi.Extensions;
@@ -87,5 +89,31 @@ public static class AudioInputExtensions
             return true;
 
         return device.Hardware.Control.ActiveAudioSourceFeedback == DmNvxControl.eAudioSource.Input2;
+    }
+
+    /// <summary>
+    /// Gets the id of the transmitter the device is playing streamed audio from, based on the
+    /// active audio source: the secondary audio (NAX) transmitter for NAX audio, or the video
+    /// transmitter for primary stream audio. Returns null for a local input.
+    /// </summary>
+    /// <remarks>
+    /// The active source is read rather than the configured one, since a configured source of
+    /// Automatic resolves to whatever is actually playing. Some models report Automatic as the
+    /// active source while audio follows video, so it is treated as primary stream audio.
+    /// </remarks>
+    public static int? GetStreamAudioSourceId(this INvxHardware device, int currentVideoId)
+    {
+        switch (device.Hardware.Control.ActiveAudioSourceFeedback)
+        {
+            case DmNvxControl.eAudioSource.PrimaryStreamAudio:
+            case DmNvxControl.eAudioSource.Automatic:
+                return currentVideoId;
+            case DmNvxControl.eAudioSource.DmNaxAudio:
+                return device is ICurrentSecondaryAudioStream secondaryAudio
+                    ? secondaryAudio.CurrentSecondaryAudioStreamId.IntValue
+                    : null;
+            default:
+                return null;
+        }
     }
 }
