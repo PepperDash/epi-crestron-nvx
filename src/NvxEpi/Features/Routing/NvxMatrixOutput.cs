@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NvxEpi.Abstractions.Stream;
 using NvxEpi.Devices;
+using NvxEpi.Extensions;
 using PepperDash.Core;
 using PepperDash.Essentials.Core;
 using PepperDash.Essentials.Core.Routing;
@@ -22,6 +23,8 @@ public class NvxMatrixOutput : IRoutingOutputSlot
             _device.CurrentStreamId.OutputChange += OnPrimaryOutputChange;
 
             _device.CurrentSecondaryAudioStreamId.OutputChange += OnSecondaryAudioOutputChange;
+
+            _device.CurrentAudioInputValue.OutputChange += (sender, args) => UpdateAudioRoute();
         }
         catch (Exception ex)
         {
@@ -52,10 +55,7 @@ public class NvxMatrixOutput : IRoutingOutputSlot
 
         SetInputRoute(eRoutingSignalType.Video, inputSlot);
 
-        if (!_device.IsStreamingSecondaryAudio.BoolValue)
-        {
-            SetInputRoute(eRoutingSignalType.Audio, inputSlot);
-        }
+        UpdateAudioRoute();
     }
 
     private void OnSecondaryAudioOutputChange(object sender, FeedbackEventArgs args)
@@ -67,6 +67,23 @@ public class NvxMatrixOutput : IRoutingOutputSlot
         Debug.LogMessage(Serilog.Events.LogEventLevel.Verbose, "Audio: Found input slot {inputSlot} for {inputNumber}", this, inputSlot?.Key ?? "null", args.IntValue);
 
         SetInputRoute(eRoutingSignalType.SecondaryAudio, inputSlot);
+
+        UpdateAudioRoute();
+    }
+
+    /// <summary>
+    /// Audio follows the secondary audio stream when NAX audio is playing and the primary stream
+    /// when primary stream audio is playing. A local input reports no matrix source.
+    /// </summary>
+    private void UpdateAudioRoute()
+    {
+        var audioSlotNumber = _device.GetStreamAudioSourceId(_device.CurrentStreamId.IntValue) ?? 0;
+
+        var inputSlot = NvxGlobalRouter.Instance.InputSlots.Values.FirstOrDefault(input => input.SlotNumber == audioSlotNumber);
+
+        if (currentRoutes.TryGetValue(eRoutingSignalType.Audio, out var currentAudioSlot) && currentAudioSlot == inputSlot)
+            return;
+
         SetInputRoute(eRoutingSignalType.Audio, inputSlot);
     }
 
