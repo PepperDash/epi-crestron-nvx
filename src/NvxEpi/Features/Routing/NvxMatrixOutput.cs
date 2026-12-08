@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Crestron.SimplSharpPro.DM.Streaming;
 using NvxEpi.Abstractions.Stream;
 using NvxEpi.Devices;
+using NvxEpi.Extensions;
 using PepperDash.Core;
 using PepperDash.Essentials.Core;
 using PepperDash.Essentials.Core.Routing;
@@ -72,13 +72,12 @@ public class NvxMatrixOutput : IRoutingOutputSlot
     }
 
     /// <summary>
-    /// Audio follows the secondary audio stream when NAX audio is selected, otherwise the primary stream
+    /// Audio follows the secondary audio stream when NAX audio is playing and the primary stream
+    /// when primary stream audio is playing. A local input reports no matrix source.
     /// </summary>
     private void UpdateAudioRoute()
     {
-        var audioSlotNumber = _device.Hardware.Control.ActiveAudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio
-            ? _device.CurrentSecondaryAudioStreamId.IntValue
-            : _device.CurrentStreamId.IntValue;
+        var audioSlotNumber = _device.GetStreamAudioSourceId(_device.CurrentStreamId.IntValue) ?? 0;
 
         var inputSlot = NvxGlobalRouter.Instance.InputSlots.Values.FirstOrDefault(input => input.SlotNumber == audioSlotNumber);
 

@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Crestron.SimplSharpPro.DM.Streaming;
 using NvxEpi.Abstractions;
 using NvxEpi.Abstractions.InputSwitching;
 using NvxEpi.Abstractions.SecondaryAudio;
@@ -224,7 +223,7 @@ public Dictionary<string, IRoutingInputSlot> InputSlots => _inputSlots.Where(kvp
         var currentVideoId = outputDevice is ICurrentStream currentStream
             ? currentStream.CurrentStreamId.IntValue
             : 0;
-        var currentAudioId = GetCurrentStreamAudioId(outputDevice, currentVideoId);
+        var currentAudioId = outputDevice.GetStreamAudioSourceId(currentVideoId);
 
         if (routeVideo)
         {
@@ -276,27 +275,28 @@ public Dictionary<string, IRoutingInputSlot> InputSlots => _inputSlots.Where(kvp
             return;
         }
 
+        if (audioId == 0)
+        {
+            ClearAudio(audioOutput);
+            return;
+        }
+
         // using namespace to qualify type as `Route` is a static method
         Routing.SecondaryAudioRouter.Route(audioId, audioOutput);
     }
 
     /// <summary>
-    /// Gets the id of the transmitter currently providing streamed audio to the device,
-    /// or null if the device is using a local audio input
+    /// Silences the device's audio without changing its video by selecting the secondary audio
+    /// (NAX) input with no stream subscribed. Clearing only the NAX subscription would leave
+    /// primary stream audio playing. The next audio route selects primary or secondary audio again.
     /// </summary>
-    private static int? GetCurrentStreamAudioId(IStreamWithHardware device, int currentVideoId)
+    private void ClearAudio(ISecondaryAudioStreamWithHardware audioOutput)
     {
-        var audioSource = device.Hardware.Control.AudioSourceFeedback;
+        this.LogDebug("Clearing audio on {device}", audioOutput.Key);
 
-        if (audioSource == DmNvxControl.eAudioSource.PrimaryStreamAudio)
-            return currentVideoId;
+        audioOutput.ClearSecondaryStream();
 
-        if (
-            audioSource == DmNvxControl.eAudioSource.DmNaxAudio
-            && device is ICurrentSecondaryAudioStream secondaryAudio
-        )
-            return secondaryAudio.CurrentSecondaryAudioStreamId.IntValue;
-
-        return null;
+        if (audioOutput is ICurrentAudioInput audioInput)
+            audioInput.SetAudioToSecondaryStreamAudio();
     }
 }
