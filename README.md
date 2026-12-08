@@ -106,6 +106,20 @@ will throw an exception.  Many default values are set based on this property.  A
 TX-1 to RX-1, you would send a value of 1 to the Video Source input of RX-1.
 5. Multicast Video Address = Sets the local multicast Video address that a transmitter will attempt to stream to.  This address __must__ have an even number as the last Octet and is recommended to fall within a locally scoped mulitcast address range. Recommended reading : [http://www.tcpipguide.com/free/t_IPMulticastAddressing.htm]
 6. Multicast Audio Address = Sets the local multicast Audio address that a transmitter will attempt to stream the secondary audio to.  In most cases set this to be +1 of the Multicast Video address.
+7. Audio Mode = OPTIONAL. VALID VALUES: { "auto", "primaryOnly" }; default "auto".  With "primaryOnly" the device only uses the audio carried in its primary (video) stream and never selects the secondary audio (NAX/AES67) stream.  Audio can then only come from the same transmitter as the video:
+    - Routes that would need secondary audio (audio from a different transmitter than the video) are ignored with a warning, and the audio is left unchanged.  If the audio is on the primary stream it follows the video.
+    - No secondary audio tie line is created for the device, so Essentials routing reaches its audio only through the primary stream.
+    - The Audio Route join and Audio Input Source = 5 (Secondary Stream Audio) are ignored.
+    - A `defaultAudioInput` of `DmNaxAudio` is ignored and logged as an error.
+    - The device's NAX transmit (sending its local audio out as a secondary stream) is not affected.
+
+```JSON
+"properties": {
+    "mode": "rx",
+    "deviceId": 1,
+    "audioMode": "primaryOnly"
+}
+```
 
 ## Feature Requests
 

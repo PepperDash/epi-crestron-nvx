@@ -276,6 +276,19 @@ public Dictionary<string, IRoutingInputSlot> InputSlots => _inputSlots.Where(kvp
             return;
         }
 
+        if (audioId != 0 && audioOutput.IsPrimaryAudioOnly())
+        {
+            // the device can't take audio from a different source than its video, so leave
+            // the audio where it is. If it is on primary stream audio, it follows the video.
+            this.LogWarning(
+                "{device} is configured for primary stream audio only. Audio source {audioId} does not match video source {videoId}, leaving audio unchanged",
+                audioOutput.Key,
+                audioId,
+                videoId
+            );
+            return;
+        }
+
         // using namespace to qualify type as `Route` is a static method
         Routing.SecondaryAudioRouter.Route(audioId, audioOutput);
     }

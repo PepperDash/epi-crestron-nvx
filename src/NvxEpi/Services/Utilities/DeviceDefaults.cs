@@ -45,9 +45,20 @@ public static class DeviceDefaults
         {
             try
             {
-                device.Control.AudioSource =
-                    (DmNvxControl.eAudioSource)
-                        Enum.Parse(typeof(DmNvxControl.eAudioSource), props.DefaultAudioInput, true);
+                var audioSource = (DmNvxControl.eAudioSource)
+                    Enum.Parse(typeof(DmNvxControl.eAudioSource), props.DefaultAudioInput, true);
+
+                if (audioSource == DmNvxControl.eAudioSource.DmNaxAudio && props.IsPrimaryAudioOnly())
+                {
+                    Debug.LogError(
+                        "Default audio input {input} conflicts with audioMode {audioMode}, ignoring default audio input",
+                        props.DefaultAudioInput,
+                        props.AudioMode);
+                }
+                else
+                {
+                    device.Control.AudioSource = audioSource;
+                }
             }
             catch (Exception ex)
             {

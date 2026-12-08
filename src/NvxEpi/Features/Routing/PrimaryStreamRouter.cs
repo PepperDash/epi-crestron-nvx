@@ -101,8 +101,23 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             var rx = outputSelector as IStreamWithHardware ?? throw new ArgumentNullException("rx");
 
+            var isAudioOnly =
+                !signalType.Has(eRoutingSignalType.Video)
+                && (
+                    signalType.Has(eRoutingSignalType.Audio)
+                    || signalType.Has(eRoutingSignalType.SecondaryAudio)
+                );
+
+            if (isAudioOnly && rx.IsPrimaryAudioOnly())
+            {
+                RoutePrimaryOnlyAudio(inputSelector as IStream, rx);
+                return;
+            }
+
             if (inputSelector is not IStream tx || inputSelector is null)
             {
+                TakePendingPrimaryAudio(rx, null);
+
                 rx.ClearStream();
 
                 UpdateCurrentRoutes(null, rx);
@@ -114,7 +129,9 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             UpdateCurrentRoutes(tx, rx);
 
-            if (!signalType.Has(eRoutingSignalType.Audio))
+            var completesPendingAudio = TakePendingPrimaryAudio(rx, tx);
+
+            if (!signalType.Has(eRoutingSignalType.Audio) && !completesPendingAudio)
                 return;
 
             if (rx is not ICurrentAudioInput audioInputSwitcher)
@@ -127,6 +144,68 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             Debug.LogMessage(ex, "Error executing route!", this);
         }
     }
+
+    /// <summary>
+    /// Audio-only switch to a receiver configured for primary stream audio only. Audio can only
+    /// come from the transmitter the receiver is watching, so the video is never changed here.
+    /// </summary>
+    /// <remarks>
+    /// Essentials runs an AudioVideo route as an audio route followed by a video route, so the
+    /// audio half arrives while the receiver is still on its previous video source. A request
+    /// that doesn't match the current video is remembered and completed if the video then
+    /// routes to the same transmitter; otherwise the audio is left unchanged.
+    /// </remarks>
+    private void RoutePrimaryOnlyAudio(IStream tx, IStreamWithHardware rx)
+    {
+        TakePendingPrimaryAudio(rx, null);
+
+        if (tx == null)
+        {
+            this.LogInformation(
+                "{rx} is configured for primary stream audio only. Ignoring audio-only clear, video is unchanged",
+                rx.Key
+            );
+            return;
+        }
+
+        if (rx is ICurrentStream currentStream && currentStream.CurrentStreamId.IntValue == tx.DeviceId)
+        {
+            if (rx is ICurrentAudioInput audioInput)
+                audioInput.SetAudioToPrimaryStreamAudio();
+
+            return;
+        }
+
+        lock (_pendingPrimaryAudio)
+        {
+            _pendingPrimaryAudio[rx.Key] = tx.Key;
+        }
+
+        this.LogDebug(
+            "{rx} is configured for primary stream audio only and is not receiving video from {tx}. Audio is unchanged unless the video routes to {tx}",
+            rx.Key,
+            tx.Key,
+            tx.Key
+        );
+    }
+
+    /// <summary>
+    /// Removes any audio-only request remembered for the receiver and returns true if it was for the given transmitter
+    /// </summary>
+    private bool TakePendingPrimaryAudio(IStream rx, IStream tx)
+    {
+        lock (_pendingPrimaryAudio)
+        {
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var pendingTxKey))
+                return false;
+
+            _pendingPrimaryAudio.Remove(rx.Key);
+
+            return tx != null && pendingTxKey == tx.Key;
+        }
+    }
+
+    private readonly Dictionary<string, string> _pendingPrimaryAudio = new();
 
     private void UpdateCurrentRoutes(IStream tx, IStream rx)
     {

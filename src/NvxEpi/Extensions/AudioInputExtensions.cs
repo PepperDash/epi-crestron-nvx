@@ -63,6 +63,12 @@ public static class AudioInputExtensions
 
     public static void SetAudioToSecondaryStreamAudio(this ICurrentAudioInput device)
     {
+        if (device.IsPrimaryAudioOnly())
+        {
+            device.LogWarning("Device is configured for primary stream audio only. Ignoring switch to 'SecondaryStream/DM NAX'");
+            return;
+        }
+
         device.LogDebug("Switching Audio Input to: 'SecondaryStream/DM NAX'");
         device.Hardware.Control.AudioSource = DmNvxControl.eAudioSource.DmNaxAudio;
     }

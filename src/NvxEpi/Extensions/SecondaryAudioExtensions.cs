@@ -27,6 +27,15 @@ public static class SecondaryAudioExtensions
         }
         else
         {
+            if (address != NoRouteString && device.IsPrimaryAudioOnly())
+            {
+                device.LogWarning(
+                    "Device is configured for primary stream audio only. Ignoring secondary audio route to '{0}'",
+                    address
+                );
+                return;
+            }
+
             deviceWithHardware.Hardware.DmNaxRouting.DmNaxReceive.MulticastAddress.StringValue = address;
 
             // Clearing a route must not *select* NAX as the audio source, or a restart-time clear
