@@ -5,6 +5,7 @@ using NvxEpi.Abstractions;
 using NvxEpi.Abstractions.SecondaryAudio;
 using NvxEpi.Abstractions.Stream;
 using NvxEpi.Enums;
+using NvxEpi.Extensions;
 using NvxEpi.Features.Routing;
 using NvxEpi.Services.InputSwitching;
 using PepperDash.Core.Logging;
@@ -82,6 +83,13 @@ public class TieLineConnector
     {
         foreach (var secondaryAudio in receivers.OfType<ISecondaryAudioStream>())
         {
+            if (secondaryAudio.IsPrimaryAudioOnly())
+            {
+                // without this tie line, Essentials routing can only reach the receiver's audio through the primary stream
+                secondaryAudio.LogInformation("Configured for primary stream audio only, skipping secondaryAudio rx TieLine");
+                continue;
+            }
+
             secondaryAudio.LogVerbose("Generating secondaryAudio rx TieLine");
 
             var secondaryAudioPort = secondaryAudio.InputPorts[DeviceInputEnum.SecondaryAudio.Name] ?? throw new NullReferenceException("SecondaryRouterInput");

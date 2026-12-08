@@ -281,6 +281,19 @@ public Dictionary<string, IRoutingInputSlot> InputSlots => _inputSlots.Where(kvp
             return;
         }
 
+        if (audioOutput.IsPrimaryAudioOnly())
+        {
+            // the device can't take audio from a different source than its video, so leave
+            // the audio where it is. If it is on primary stream audio, it follows the video.
+            this.LogWarning(
+                "{device} is configured for primary stream audio only. Audio source {audioId} does not match video source {videoId}, leaving audio unchanged",
+                audioOutput.Key,
+                audioId,
+                videoId
+            );
+            return;
+        }
+
         // using namespace to qualify type as `Route` is a static method
         Routing.SecondaryAudioRouter.Route(audioId, audioOutput);
     }
@@ -295,6 +308,16 @@ public Dictionary<string, IRoutingInputSlot> InputSlots => _inputSlots.Where(kvp
         this.LogDebug("Clearing audio on {device}", audioOutput.Key);
 
         audioOutput.ClearSecondaryStream();
+
+        if (audioOutput.IsPrimaryAudioOnly())
+        {
+            // silencing needs the NAX input, so primary stream audio keeps playing
+            this.LogWarning(
+                "{device} is configured for primary stream audio only and cannot silence its audio without clearing its video, leaving audio unchanged",
+                audioOutput.Key
+            );
+            return;
+        }
 
         if (audioOutput is ICurrentAudioInput audioInput)
             audioInput.SetAudioToSecondaryStreamAudio();

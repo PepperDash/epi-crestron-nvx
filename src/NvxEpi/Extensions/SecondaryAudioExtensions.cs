@@ -20,6 +20,16 @@ public static class SecondaryAudioExtensions
 
         device.LogDebug("Setting Secondary Audio Address : '{0}'", address);
 
+        // checked before the same-device branch below, which can also select NAX audio
+        if (address != NoRouteString && device.IsPrimaryAudioOnly())
+        {
+            device.LogWarning(
+                "Device is configured for primary stream audio only. Ignoring secondary audio route to '{0}'",
+                address
+            );
+            return;
+        }
+
         if (deviceWithHardware.Hardware.DmNaxRouting.DmNaxTransmit.MulticastAddressFeedback.StringValue == address && address != NoRouteString)
         {
             device.LogDebug("Secondary Audio Address is same as this unit's Tx address: '{0}'", address);
