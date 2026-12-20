@@ -82,6 +82,12 @@ public static class DeviceDefaults
 
     public static void SetTxAudioDefaults(this DmNvxBaseClass device, NvxDeviceProperties props)
     {
+        if (props.IsPrimaryAudioOnly())
+        {
+            DisableSecondaryAudio(device);
+            return;
+        }
+
         if (device.DmNaxRouting != null)
         {
             device.DmNaxRouting.DmNaxReceive.EnableAutomaticInitiation();
@@ -116,6 +122,12 @@ public static class DeviceDefaults
 
     public static void SetRxAudioDefaults(this DmNvxBaseClass device, NvxDeviceProperties props)
     {
+        if (props.IsPrimaryAudioOnly())
+        {
+            DisableSecondaryAudio(device);
+            return;
+        }
+
         if (device.DmNaxRouting != null)
         {
             device.DmNaxRouting.DmNaxReceive.EnableAutomaticInitiation();
@@ -142,6 +154,25 @@ public static class DeviceDefaults
                 //There is no video multicast address on a receiver so no ability to deduct multicast audio address from the video address
                 device.SecondaryAudio.MulticastAddress.StringValue = props.MulticastAudioAddress;
             }
+        }
+    }
+
+    /// <summary>
+    /// audioMode "primaryOnly": the device only uses the audio carried in its primary stream, so
+    /// secondary audio (NAX) is turned off instead of being put in Manual/Automatic.
+    /// </summary>
+    private static void DisableSecondaryAudio(DmNvxBaseClass device)
+    {
+        Debug.LogInformation("audioMode is primaryOnly, disabling secondary audio (NAX)");
+
+        if (device.DmNaxRouting != null)
+        {
+            device.DmNaxRouting.SecondaryAudioMode = DmNvxBaseClass.DmNvx35xSecondaryAudio.eSecondaryAudioMode.Disabled;
+        }
+
+        if (device.SecondaryAudio != null)
+        {
+            device.SecondaryAudio.SecondaryAudioMode = DmNvxBaseClass.DmNvx35xSecondaryAudio.eSecondaryAudioMode.Disabled;
         }
     }
 }

@@ -112,7 +112,7 @@ TX-1 to RX-1, you would send a value of 1 to the Video Source input of RX-1.
     - No secondary audio tie line is created for the device, so Essentials routing reaches its audio only through the primary stream.
     - The Audio Route join and Audio Input Source = 5 (Secondary Stream Audio) are ignored.
     - A `defaultAudioInput` of `DmNaxAudio` is ignored and logged as an error.
-    - The device's NAX transmit (sending its local audio out as a secondary stream) is not affected.
+    - Secondary audio (NAX) is set to `Disabled` on the device, on both transmitters and receivers, so it neither sends nor receives a secondary audio stream.
 
 ```JSON
 "properties": {

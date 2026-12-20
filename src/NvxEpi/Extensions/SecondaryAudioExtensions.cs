@@ -50,6 +50,13 @@ public static class SecondaryAudioExtensions
     {
         if (device is not ISecondaryAudioStreamWithHardware) return;
 
+        // secondary audio (NAX) is disabled on these devices, so there is no stream to clear
+        if (device.IsPrimaryAudioOnly())
+        {
+            device.LogDebug("Device is configured for primary stream audio only. Nothing to clear on the secondary audio stream");
+            return;
+        }
+
         device.LogDebug("Clearing Secondary Audio Stream");
         device.SetSecondaryAudioAddress(NoRouteString);
     }
