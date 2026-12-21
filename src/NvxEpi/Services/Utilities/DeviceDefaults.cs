@@ -167,11 +167,16 @@ public static class DeviceDefaults
 
         if (device.DmNaxRouting != null)
         {
+            // Automatic Start/Stop must be off or the device can still advertise an AES67 transmit stream
+            // even with the mode Disabled (confirmed on a live system with a receiver)
+            device.DmNaxRouting.DmNaxReceive.DisableAutomaticInitiation();
+            device.DmNaxRouting.DmNaxTransmit.DisableAutomaticInitiation();
             device.DmNaxRouting.SecondaryAudioMode = DmNvxBaseClass.DmNvx35xSecondaryAudio.eSecondaryAudioMode.Disabled;
         }
 
         if (device.SecondaryAudio != null)
         {
+            device.SecondaryAudio.DisableAutomaticInitiation();
             device.SecondaryAudio.SecondaryAudioMode = DmNvxBaseClass.DmNvx35xSecondaryAudio.eSecondaryAudioMode.Disabled;
         }
     }
