@@ -78,6 +78,32 @@ public class CurrentSecondaryAudioStream : SecondaryAudioStream, ICurrentSeconda
         RxAudioAddress.OutputChange += (sender, args) => UpdateCurrentAudioRoute();
     }
 
+    /// <summary>
+    /// Re-resolves the route whenever a transmitter reports its audio address. A receiver that comes
+    /// online first reports an address no transmitter has claimed yet, and routing it to the source
+    /// it is already on changes nothing on the receiver that would cause another look.
+    /// Call once every device is activated.
+    /// </summary>
+    public void WatchTransmitters()
+    {
+        if (IsTransmitter)
+            return;
+
+        foreach (var tx in DeviceManager.AllDevices.OfType<ISecondaryAudioStream>().Where(t => t.IsTransmitter))
+        {
+            try
+            {
+                tx.TxAudioAddress.OutputChange += (sender, args) => UpdateCurrentAudioRoute();
+            }
+            catch (Exception ex)
+            {
+                this.LogDebug("Unable to watch audio address of {tx}: {message}", tx.Key, ex.Message);
+            }
+        }
+
+        UpdateCurrentAudioRoute();
+    }
+
     private void UpdateCurrentAudioRoute()
     {
         if (!IsOnline.BoolValue)

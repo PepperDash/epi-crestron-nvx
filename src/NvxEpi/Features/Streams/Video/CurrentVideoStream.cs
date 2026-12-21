@@ -48,6 +48,33 @@ public class CurrentVideoStream : VideoStream, ICurrentStream
         get { return _currentStreamName; }
     }
 
+    /// <summary>
+    /// Re-resolves the route whenever a transmitter reports its stream URL or changes online state.
+    /// A receiver that comes online first reports a URL no transmitter has claimed yet, and routing
+    /// it to the source it is already on changes nothing on the receiver that would cause another
+    /// look. Call once every device is activated.
+    /// </summary>
+    public void WatchTransmitters()
+    {
+        if (IsTransmitter)
+            return;
+
+        foreach (var tx in DeviceManager.AllDevices.OfType<IStream>().Where(t => t.IsTransmitter))
+        {
+            try
+            {
+                tx.StreamUrl.OutputChange += (sender, args) => UpdateCurrentRoute();
+                tx.IsOnline.OutputChange += (sender, args) => UpdateCurrentRoute();
+            }
+            catch (Exception ex)
+            {
+                this.LogDebug("Unable to watch stream URL of {tx}: {message}", tx.Key, ex.Message);
+            }
+        }
+
+        UpdateCurrentRoute();
+    }
+
     public void UpdateCurrentRoute()
     {
         if (!IsOnline.BoolValue || IsTransmitter)

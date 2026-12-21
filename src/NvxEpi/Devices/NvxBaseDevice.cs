@@ -143,6 +143,11 @@ public abstract class NvxBaseDevice
         );
         AddPreActivationAction(() => RegisterForOnlineFeedback(Hardware));
         AddPostActivationAction(() => RegisterForNetworkChangeFeedback());
+        AddPostActivationAction(() =>
+        {
+            (_currentVideoStream as CurrentVideoStream)?.WatchTransmitters();
+            (_currentSecondaryAudioStream as CurrentSecondaryAudioStream)?.WatchTransmitters();
+        });
 
         debounceTimer = new System.Timers.Timer(30000) { Enabled = false, AutoReset = false };
 
