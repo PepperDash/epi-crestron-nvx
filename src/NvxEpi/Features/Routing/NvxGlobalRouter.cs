@@ -185,11 +185,11 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
     {
         try
         {
-            // The commanded source is checked as well as the active one: an audio route made just
+            // The commanded source is checked as well as the reported one: an audio route made just
             // before this one has not been reported back yet, and must not be undone.
             if (receiver.Hardware?.DmNaxRouting?.DmNaxReceive == null
                 || receiver.Hardware.Control.AudioSource == DmNvxControl.eAudioSource.DmNaxAudio
-                || receiver.Hardware.Control.ActiveAudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio)
+                || receiver.Hardware.Control.AudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio)
                 return;
 
             var sourceId = receiver.GetStreamAudioSourceId(receiver.CurrentStreamId.IntValue);

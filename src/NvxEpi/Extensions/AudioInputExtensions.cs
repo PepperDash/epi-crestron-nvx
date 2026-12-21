@@ -86,18 +86,26 @@ public static class AudioInputExtensions
     }
 
     /// <summary>
-    /// Gets the id of the transmitter the device is playing streamed audio from, based on the
-    /// active audio source: the secondary audio (NAX) transmitter for NAX audio, or the video
-    /// transmitter for primary stream audio. Returns null for a local input.
+    /// Gets the id of the transmitter the device takes its streamed audio from: the secondary audio
+    /// (NAX) transmitter for NAX audio, or the video transmitter for primary stream audio. Returns
+    /// null for a local input.
     /// </summary>
     /// <remarks>
-    /// The active source is read rather than the configured one, since a configured source of
-    /// Automatic resolves to whatever is actually playing. Some models report Automatic as the
-    /// active source while audio follows video, so it is treated as primary stream audio.
+    /// A device configured for NAX is on NAX whatever its active source says: for several seconds
+    /// after a video switch the active source can read as the primary stream before returning to
+    /// NAX. Otherwise the active source is read, since a configured source of Automatic resolves to
+    /// whatever is actually playing. Some models report Automatic as the active source while audio
+    /// follows video, so it is treated as primary stream audio.
     /// </remarks>
     public static int? GetStreamAudioSourceId(this INvxHardware device, int currentVideoId)
     {
-        switch (device.Hardware.Control.ActiveAudioSourceFeedback)
+        var control = device.Hardware.Control;
+
+        var source = control.AudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio
+            ? DmNvxControl.eAudioSource.DmNaxAudio
+            : control.ActiveAudioSourceFeedback;
+
+        switch (source)
         {
             case DmNvxControl.eAudioSource.PrimaryStreamAudio:
             case DmNvxControl.eAudioSource.Automatic:

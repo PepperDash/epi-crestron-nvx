@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Crestron.SimplSharpPro.DM;
 using NvxEpi.Abstractions.Stream;
 using NvxEpi.Devices;
 using NvxEpi.Extensions;
@@ -24,7 +25,17 @@ public class NvxMatrixOutput : INvxOutputSlot
 
             _device.CurrentSecondaryAudioStreamId.OutputChange += OnSecondaryAudioOutputChange;
 
+            // The active source, and the configured one: either can change without the other.
             _device.CurrentAudioInputValue.OutputChange += (sender, args) => UpdateAudioRoute();
+
+            if (_device.Hardware != null)
+            {
+                _device.Hardware.BaseEvent += (sender, args) =>
+                {
+                    if (args.EventId == DMInputEventIds.AudioSourceEventId)
+                        UpdateAudioRoute();
+                };
+            }
         }
         catch (Exception ex)
         {
