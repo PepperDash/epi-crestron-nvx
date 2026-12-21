@@ -86,24 +86,39 @@ public static class AudioInputExtensions
     }
 
     /// <summary>
+    /// Whether the device has been set to NAX audio, by the last command sent to it or, when none
+    /// has been sent since the program started, by its own report.
+    /// </summary>
+    /// <remarks>
+    /// The command comes first because not every model reports the setting: a DM-NVX-360 playing NAX
+    /// audio has been seen never to report NAX as its configured source.
+    /// </remarks>
+    public static bool IsSetToNaxAudio(this INvxHardware device)
+    {
+        var control = device.Hardware.Control;
+
+        return control.AudioSource == DmNvxControl.eAudioSource.DmNaxAudio
+            || (control.AudioSource == DmNvxControl.eAudioSource.Automatic
+                && control.AudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio);
+    }
+
+    /// <summary>
     /// Gets the id of the transmitter the device takes its streamed audio from: the secondary audio
     /// (NAX) transmitter for NAX audio, or the video transmitter for primary stream audio. Returns
     /// null for a local input.
     /// </summary>
     /// <remarks>
-    /// A device configured for NAX is on NAX whatever its active source says: for several seconds
-    /// after a video switch the active source can read as the primary stream before returning to
-    /// NAX. Otherwise the active source is read, since a configured source of Automatic resolves to
+    /// A device set to NAX is on NAX whatever its active source says: for several seconds after a
+    /// video switch the active source can read as the primary stream before returning to NAX.
+    /// Otherwise the active source is read, since a configured source of Automatic resolves to
     /// whatever is actually playing. Some models report Automatic as the active source while audio
     /// follows video, so it is treated as primary stream audio.
     /// </remarks>
     public static int? GetStreamAudioSourceId(this INvxHardware device, int currentVideoId)
     {
-        var control = device.Hardware.Control;
-
-        var source = control.AudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio
+        var source = device.IsSetToNaxAudio()
             ? DmNvxControl.eAudioSource.DmNaxAudio
-            : control.ActiveAudioSourceFeedback;
+            : device.Hardware.Control.ActiveAudioSourceFeedback;
 
         switch (source)
         {

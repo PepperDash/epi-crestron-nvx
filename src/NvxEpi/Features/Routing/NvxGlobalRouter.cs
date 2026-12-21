@@ -185,12 +185,20 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
     {
         try
         {
-            // The commanded source is checked as well as the reported one: an audio route made just
+            // The commanded source is checked before any reported one: an audio route made just
             // before this one has not been reported back yet, and must not be undone.
             if (receiver.Hardware?.DmNaxRouting?.DmNaxReceive == null
-                || receiver.Hardware.Control.AudioSource == DmNvxControl.eAudioSource.DmNaxAudio
-                || receiver.Hardware.Control.AudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio)
+                || receiver.Hardware.Control.AudioSource == DmNvxControl.eAudioSource.DmNaxAudio)
                 return;
+
+            // On NAX from before the program started. Command it, so that it still counts as set to
+            // NAX while the active source is unsettled by the video switch.
+            if (receiver.IsSetToNaxAudio()
+                || receiver.Hardware.Control.ActiveAudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio)
+            {
+                receiver.SetAudioToSecondaryStreamAudio();
+                return;
+            }
 
             var sourceId = receiver.GetStreamAudioSourceId(receiver.CurrentStreamId.IntValue);
 
