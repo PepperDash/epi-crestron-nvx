@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Crestron.SimplSharpPro.DM.Streaming;
 using NvxEpi.Abstractions;
 using NvxEpi.Abstractions.SecondaryAudio;
 using NvxEpi.Devices;
+using NvxEpi.Extensions;
 using NvxEpi.Services.TieLines;
 using NvxEpi.Services.Utilities;
 using PepperDash.Core;
@@ -107,6 +109,12 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
         var resolvedInput = ResolveInputSelector(inputSelector);
         var resolvedOutput = ResolveOutputSelector(outputSelector);
 
+        if (outputSelector is string && resolvedOutput is NvxBaseDevice receiver)
+        {
+            ExecuteMatrixSwitch(resolvedInput, receiver, signalType);
+            return;
+        }
+
         if (signalType.Has(eRoutingSignalType.Video))
             PrimaryStreamRouter.ExecuteSwitch(resolvedInput, resolvedOutput, signalType);
 
@@ -120,9 +128,113 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
             UsbRouter.ExecuteSwitch(resolvedInput, resolvedOutput, signalType);
     }
 
+    /// <summary>
+    /// Routes a named output slot, changing only the signals the route carries: a video-only route
+    /// leaves the receiver's audio on its current source, and an audio-only route leaves its video.
+    /// A null input clears.
+    /// </summary>
+    private void ExecuteMatrixSwitch(object input, NvxBaseDevice receiver, eRoutingSignalType signalType)
+    {
+        this.LogInformation(
+            "Matrix route: {input} to {output}, {signalType}",
+            (input as IKeyed)?.Key ?? "none",
+            receiver.Key,
+            signalType
+        );
+
+        var routeVideo = signalType.Has(eRoutingSignalType.Video);
+        var routeAudio = signalType.Has(eRoutingSignalType.Audio);
+
+        if (routeVideo)
+        {
+            if (!routeAudio)
+                HoldAudio(receiver);
+
+            // Given audio as well, the primary stream router selects primary stream audio just before
+            // the secondary router selects NAX, and a receiver can settle on either one. So it is
+            // only asked for audio when the transmitter has no NAX stream to offer.
+            var hasNaxStream = input is ISecondaryAudioStream tx
+                && !string.IsNullOrEmpty(tx.TxAudioAddress.StringValue);
+
+            PrimaryStreamRouter.ExecuteSwitch(
+                input,
+                receiver,
+                routeAudio && !hasNaxStream ? eRoutingSignalType.AudioVideo : eRoutingSignalType.Video
+            );
+        }
+
+        if (routeAudio)
+        {
+            SecondaryAudioRouter.ExecuteSwitch(input, receiver, eRoutingSignalType.Audio);
+
+            // Clearing the NAX subscription alone would leave primary stream audio playing.
+            if (input is null && !routeVideo)
+                receiver.SetAudioToSecondaryStreamAudio();
+        }
+
+        if (signalType.HasFlag(eRoutingSignalType.Usb))
+            UsbRouter.ExecuteSwitch(input, receiver, signalType);
+    }
+
+    /// <summary>
+    /// Called before a video-only route. Audio taken from the primary stream would change with the
+    /// video, so it is moved to the same transmitter's NAX stream first, or to NAX with no stream
+    /// subscribed when nothing is playing.
+    /// </summary>
+    private void HoldAudio(NvxBaseDevice receiver)
+    {
+        try
+        {
+            // The commanded source is checked as well as the active one: an audio route made just
+            // before this one has not been reported back yet, and must not be undone.
+            if (receiver.Hardware?.DmNaxRouting?.DmNaxReceive == null
+                || receiver.Hardware.Control.AudioSource == DmNvxControl.eAudioSource.DmNaxAudio
+                || receiver.Hardware.Control.ActiveAudioSourceFeedback == DmNvxControl.eAudioSource.DmNaxAudio)
+                return;
+
+            var sourceId = receiver.GetStreamAudioSourceId(receiver.CurrentStreamId.IntValue);
+
+            // Local input: not affected by the video route.
+            if (sourceId == null)
+                return;
+
+            var transmitter = sourceId == 0
+                ? null
+                : InputSlots.Values.OfType<NvxMatrixInput>().FirstOrDefault(i => i.SlotNumber == sourceId);
+
+            if (transmitter != null)
+            {
+                SecondaryAudioRouter.ExecuteSwitch(
+                    DeviceManager.GetDeviceForKey(transmitter.TxDeviceKey),
+                    receiver,
+                    eRoutingSignalType.Audio
+                );
+                return;
+            }
+
+            // Streaming from something the matrix can't identify: leave its audio alone.
+            if (!string.IsNullOrEmpty(receiver.Hardware.Control.ServerUrlFeedback.StringValue))
+                return;
+
+            receiver.ClearSecondaryStream();
+            receiver.SetAudioToSecondaryStreamAudio();
+        }
+        catch (Exception ex)
+        {
+            this.LogError("Unable to hold audio on {output}: {message}", receiver.Key, ex.Message);
+            this.LogDebug(ex, "Stack trace: ");
+        }
+    }
+
     public void ClearRoute(object outputSelector, eRoutingSignalType signalType)
     {
         var resolvedOutput = ResolveOutputSelector(outputSelector);
+
+        if (outputSelector is string && resolvedOutput is NvxBaseDevice receiver)
+        {
+            ExecuteMatrixSwitch(null, receiver, signalType);
+            return;
+        }
 
         if (signalType.Has(eRoutingSignalType.Video))
             PrimaryStreamRouter.ClearRoute(resolvedOutput, signalType);
