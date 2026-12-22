@@ -20,6 +20,16 @@ public static class SecondaryAudioExtensions
 
         device.LogDebug("Setting Secondary Audio Address : '{0}'", address);
 
+        // checked before the same-device branch below, which can also select NAX audio
+        if (address != NoRouteString && device.IsPrimaryAudioOnly())
+        {
+            device.LogWarning(
+                "Device is configured for primary stream audio only. Ignoring secondary audio route to '{0}'",
+                address
+            );
+            return;
+        }
+
         if (deviceWithHardware.Hardware.DmNaxRouting.DmNaxTransmit.MulticastAddressFeedback.StringValue == address && address != NoRouteString)
         {
             device.LogDebug("Secondary Audio Address is same as this unit's Tx address: '{0}'", address);
@@ -39,6 +49,13 @@ public static class SecondaryAudioExtensions
     public static void ClearSecondaryStream(this ISecondaryAudioStream device)
     {
         if (device is not ISecondaryAudioStreamWithHardware) return;
+
+        // secondary audio (NAX) is disabled on these devices, so there is no stream to clear
+        if (device.IsPrimaryAudioOnly())
+        {
+            device.LogDebug("Device is configured for primary stream audio only. Nothing to clear on the secondary audio stream");
+            return;
+        }
 
         device.LogDebug("Clearing Secondary Audio Stream");
         device.SetSecondaryAudioAddress(NoRouteString);
