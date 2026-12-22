@@ -116,7 +116,7 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             if (inputSelector is not IStream tx || inputSelector is null)
             {
-                TakePendingPrimaryAudio(rx, null);
+                TakePendingPrimaryAudio(rx, null, warnIfUnmatched: true);
 
                 rx.ClearStream();
 
@@ -129,7 +129,7 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             UpdateCurrentRoutes(tx, rx);
 
-            var completesPendingAudio = TakePendingPrimaryAudio(rx, tx);
+            var completesPendingAudio = TakePendingPrimaryAudio(rx, tx, warnIfUnmatched: true);
 
             if (!signalType.Has(eRoutingSignalType.Audio) && !completesPendingAudio)
                 return;
@@ -153,12 +153,13 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     /// Essentials runs an AudioVideo route as an audio route followed by a video route, so the
     /// audio half arrives while the receiver is still on its previous video source. A request
     /// that doesn't match the current video is remembered and completed if the video then
-    /// routes to the same transmitter; otherwise the audio is left unchanged, with a warning
-    /// once the video half of an AV route has had time to complete it.
+    /// routes to the same transmitter; otherwise the audio is left unchanged, with one warning
+    /// when the video routes elsewhere or is cleared, or after a second if nothing completes it.
     /// </remarks>
     private void RoutePrimaryOnlyAudio(IStream tx, IStreamWithHardware rx)
     {
-        TakePendingPrimaryAudio(rx, null);
+        // a new audio request replaces the previous one, so the previous one is dropped silently
+        TakePendingPrimaryAudio(rx, null, warnIfUnmatched: false);
 
         if (tx == null)
         {
@@ -201,10 +202,17 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     {
         lock (_pendingPrimaryAudio)
         {
-            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var current) || current != pending)
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var current) || current != pending || pending.Warned)
                 return;
+
+            pending.Warned = true;
         }
 
+        LogUnmatchedPrimaryAudio(rx, pending);
+    }
+
+    private void LogUnmatchedPrimaryAudio(IStream rx, PendingPrimaryAudio pending)
+    {
         this.LogWarning(
             "{rx} is configured for primary stream audio only. Audio from {tx} does not match its video source, leaving audio unchanged",
             rx.Key,
@@ -215,8 +223,15 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     /// <summary>
     /// Removes any audio-only request remembered for the receiver and returns true if it was for the given transmitter
     /// </summary>
-    private bool TakePendingPrimaryAudio(IStream rx, IStream tx)
+    /// <param name="warnIfUnmatched">
+    /// True when a video route or clear is discarding the request: it will never be completed, so warn
+    /// (once, the timer may already have warned). False when a newer audio request replaces it.
+    /// </param>
+    private bool TakePendingPrimaryAudio(IStream rx, IStream tx, bool warnIfUnmatched)
     {
+        PendingPrimaryAudio unmatched = null;
+        bool matched;
+
         lock (_pendingPrimaryAudio)
         {
             if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var pending))
@@ -225,8 +240,19 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             _pendingPrimaryAudio.Remove(rx.Key);
             pending.Timer.Dispose();
 
-            return tx != null && pending.TxKey == tx.Key;
+            matched = tx != null && pending.TxKey == tx.Key;
+
+            if (!matched && warnIfUnmatched && !pending.Warned)
+            {
+                pending.Warned = true;
+                unmatched = pending;
+            }
         }
+
+        if (unmatched != null)
+            LogUnmatchedPrimaryAudio(rx, unmatched);
+
+        return matched;
     }
 
     private readonly Dictionary<string, PendingPrimaryAudio> _pendingPrimaryAudio = new();
@@ -245,6 +271,11 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
         public string TxKey { get; }
 
         public System.Timers.Timer Timer { get; }
+
+        /// <summary>
+        /// Set under the dictionary lock once the unmatched-request warning has been logged
+        /// </summary>
+        public bool Warned { get; set; }
     }
 
     private void UpdateCurrentRoutes(IStream tx, IStream rx)
