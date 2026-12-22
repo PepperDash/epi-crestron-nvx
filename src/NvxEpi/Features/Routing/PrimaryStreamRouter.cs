@@ -101,8 +101,23 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             var rx = outputSelector as IStreamWithHardware ?? throw new ArgumentNullException("rx");
 
+            var isAudioOnly =
+                !signalType.Has(eRoutingSignalType.Video)
+                && (
+                    signalType.Has(eRoutingSignalType.Audio)
+                    || signalType.Has(eRoutingSignalType.SecondaryAudio)
+                );
+
+            if (isAudioOnly && rx.IsPrimaryAudioOnly())
+            {
+                RoutePrimaryOnlyAudio(inputSelector as IStream, rx);
+                return;
+            }
+
             if (inputSelector is not IStream tx || inputSelector is null)
             {
+                TakePendingPrimaryAudio(rx, null, warnIfUnmatched: true);
+
                 rx.ClearStream();
 
                 UpdateCurrentRoutes(null, rx);
@@ -114,7 +129,9 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
             UpdateCurrentRoutes(tx, rx);
 
-            if (!signalType.Has(eRoutingSignalType.Audio))
+            var completesPendingAudio = TakePendingPrimaryAudio(rx, tx, warnIfUnmatched: true);
+
+            if (!signalType.Has(eRoutingSignalType.Audio) && !completesPendingAudio)
                 return;
 
             if (rx is not ICurrentAudioInput audioInputSwitcher)
@@ -126,6 +143,139 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
         {
             Debug.LogMessage(ex, "Error executing route!", this);
         }
+    }
+
+    /// <summary>
+    /// Audio-only switch to a receiver configured for primary stream audio only. Audio can only
+    /// come from the transmitter the receiver is watching, so the video is never changed here.
+    /// </summary>
+    /// <remarks>
+    /// Essentials runs an AudioVideo route as an audio route followed by a video route, so the
+    /// audio half arrives while the receiver is still on its previous video source. A request
+    /// that doesn't match the current video is remembered and completed if the video then
+    /// routes to the same transmitter; otherwise the audio is left unchanged, with one warning
+    /// when the video routes elsewhere or is cleared, or after a second if nothing completes it.
+    /// </remarks>
+    private void RoutePrimaryOnlyAudio(IStream tx, IStreamWithHardware rx)
+    {
+        // a new audio request replaces the previous one, so the previous one is dropped silently
+        TakePendingPrimaryAudio(rx, null, warnIfUnmatched: false);
+
+        if (tx == null)
+        {
+            this.LogInformation(
+                "{rx} is configured for primary stream audio only. Ignoring audio-only clear, video is unchanged",
+                rx.Key
+            );
+            return;
+        }
+
+        if (rx is ICurrentStream currentStream && currentStream.CurrentStreamId.IntValue == tx.DeviceId)
+        {
+            if (rx is ICurrentAudioInput audioInput)
+                audioInput.SetAudioToPrimaryStreamAudio();
+
+            return;
+        }
+
+        var pending = new PendingPrimaryAudio(tx.Key);
+
+        lock (_pendingPrimaryAudio)
+        {
+            _pendingPrimaryAudio[rx.Key] = pending;
+        }
+
+        this.LogDebug(
+            "{rx} is configured for primary stream audio only and is not receiving video from {tx}. Audio is unchanged unless the video routes to {tx}",
+            rx.Key,
+            tx.Key,
+            tx.Key
+        );
+
+        // the video half of an AV route runs straight after this, so only warn if the request
+        // is still waiting once that has had time to complete it
+        pending.Timer.Elapsed += (sender, args) => WarnIfStillPending(rx, pending);
+        pending.Timer.Start();
+    }
+
+    private void WarnIfStillPending(IStream rx, PendingPrimaryAudio pending)
+    {
+        lock (_pendingPrimaryAudio)
+        {
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var current) || current != pending || pending.Warned)
+                return;
+
+            pending.Warned = true;
+        }
+
+        LogUnmatchedPrimaryAudio(rx, pending);
+    }
+
+    private void LogUnmatchedPrimaryAudio(IStream rx, PendingPrimaryAudio pending)
+    {
+        this.LogWarning(
+            "{rx} is configured for primary stream audio only. Audio from {tx} does not match its video source, leaving audio unchanged",
+            rx.Key,
+            pending.TxKey
+        );
+    }
+
+    /// <summary>
+    /// Removes any audio-only request remembered for the receiver and returns true if it was for the given transmitter
+    /// </summary>
+    /// <param name="warnIfUnmatched">
+    /// True when a video route or clear is discarding the request: it will never be completed, so warn
+    /// (once, the timer may already have warned). False when a newer audio request replaces it.
+    /// </param>
+    private bool TakePendingPrimaryAudio(IStream rx, IStream tx, bool warnIfUnmatched)
+    {
+        PendingPrimaryAudio unmatched = null;
+        bool matched;
+
+        lock (_pendingPrimaryAudio)
+        {
+            if (!_pendingPrimaryAudio.TryGetValue(rx.Key, out var pending))
+                return false;
+
+            _pendingPrimaryAudio.Remove(rx.Key);
+            pending.Timer.Dispose();
+
+            matched = tx != null && pending.TxKey == tx.Key;
+
+            if (!matched && warnIfUnmatched && !pending.Warned)
+            {
+                pending.Warned = true;
+                unmatched = pending;
+            }
+        }
+
+        if (unmatched != null)
+            LogUnmatchedPrimaryAudio(rx, unmatched);
+
+        return matched;
+    }
+
+    private readonly Dictionary<string, PendingPrimaryAudio> _pendingPrimaryAudio = new();
+
+    /// <summary>
+    /// An audio-only request waiting for a primary-only receiver's video to route to its transmitter
+    /// </summary>
+    private sealed class PendingPrimaryAudio
+    {
+        public PendingPrimaryAudio(string txKey)
+        {
+            TxKey = txKey;
+            Timer = new System.Timers.Timer(1000) { AutoReset = false };
+        }
+
+        public string TxKey { get; }
+
+        public System.Timers.Timer Timer { get; }
+
+        /// <summary>
+        /// Set under the dictionary lock once the unmatched-request warning has been logged
+        /// </summary>
+        public bool Warned { get; set; }
     }
 
     private void UpdateCurrentRoutes(IStream tx, IStream rx)
