@@ -39,6 +39,7 @@ public abstract class NvxBaseDevice
         ICurrentAudioInput,
         ICurrentStream,
         ICurrentSecondaryAudioStream,
+        IPrimaryAudioOnly,
         ICurrentNaxInput,
         ICommunicationMonitor,
         IDeviceInfoProvider,
@@ -99,6 +100,14 @@ public abstract class NvxBaseDevice
         var props = NvxDeviceProperties.FromDeviceConfig(config);
         deviceProperties = props;
         matchingProperties = props.EnableMatching;
+
+        if (!props.IsValidAudioMode())
+        {
+            this.LogWarning(
+                "Invalid audioMode '{audioMode}'. Valid values are 'auto' or 'primaryOnly'. Using 'auto'",
+                props.AudioMode
+            );
+        }
         EnabledFeedback = new BoolFeedback(Key + "-isEnabled", () => isEnabled);
 
         EnabledFeedback.OutputChange += (sender, args) =>
@@ -489,6 +498,15 @@ public abstract class NvxBaseDevice
     }
 
     public bool IsTransmitter { get; private set; }
+
+    /// <summary>
+    /// True when config sets "audioMode": "primaryOnly"; the device never selects the
+    /// secondary audio (NAX/AES67) stream
+    /// </summary>
+    public bool PrimaryAudioOnly
+    {
+        get { return deviceProperties.IsPrimaryAudioOnly(); }
+    }
 
     public RoutingPortCollection<RoutingOutputPort> OutputPorts
     {

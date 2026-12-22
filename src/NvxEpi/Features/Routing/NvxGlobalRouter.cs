@@ -4,6 +4,7 @@ using System.Linq;
 using Crestron.SimplSharpPro.DM.Streaming;
 using NvxEpi.Abstractions;
 using NvxEpi.Abstractions.SecondaryAudio;
+using NvxEpi.Abstractions.Stream;
 using NvxEpi.Devices;
 using NvxEpi.Extensions;
 using NvxEpi.Services.TieLines;
@@ -142,6 +143,12 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
             signalType
         );
 
+        if (receiver.IsPrimaryAudioOnly())
+        {
+            ExecutePrimaryOnlyMatrixSwitch(input, receiver, signalType);
+            return;
+        }
+
         var routeVideo = signalType.Has(eRoutingSignalType.Video);
         var routeAudio = signalType.Has(eRoutingSignalType.Audio);
 
@@ -170,6 +177,57 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
             // Clearing the NAX subscription alone would leave primary stream audio playing.
             if (input is null && !routeVideo)
                 receiver.SetAudioToSecondaryStreamAudio();
+        }
+
+        if (signalType.HasFlag(eRoutingSignalType.Usb))
+            UsbRouter.ExecuteSwitch(input, receiver, signalType);
+    }
+
+    /// <summary>
+    /// Routes a named output slot on a receiver configured for primary stream audio only
+    /// ("audioMode": "primaryOnly"). Its audio can only be the primary stream of the transmitter
+    /// it is watching, so NAX is never used:
+    /// - An audio-and-video route selects primary stream audio, so the audio follows the video.
+    /// - A video-only route moves the video. Primary stream audio follows it; audio from a local
+    ///   input stays where it is.
+    /// - An audio-only route selects primary stream audio when its source is the current video
+    ///   source, and otherwise leaves the audio unchanged with a warning.
+    /// - An audio-only clear can't silence the receiver without NAX, so it leaves the audio unchanged.
+    /// </summary>
+    private void ExecutePrimaryOnlyMatrixSwitch(object input, NvxBaseDevice receiver, eRoutingSignalType signalType)
+    {
+        var routeVideo = signalType.Has(eRoutingSignalType.Video);
+        var routeAudio = signalType.Has(eRoutingSignalType.Audio);
+
+        if (routeVideo)
+        {
+            PrimaryStreamRouter.ExecuteSwitch(
+                input,
+                receiver,
+                routeAudio ? eRoutingSignalType.AudioVideo : eRoutingSignalType.Video
+            );
+        }
+        else if (routeAudio)
+        {
+            if (input is null)
+            {
+                this.LogWarning(
+                    "{device} is configured for primary stream audio only and cannot silence its audio without clearing its video, leaving audio unchanged",
+                    receiver.Key
+                );
+            }
+            else if (input is IStream tx && receiver.CurrentStreamId.IntValue == tx.DeviceId)
+            {
+                receiver.SetAudioToPrimaryStreamAudio();
+            }
+            else
+            {
+                this.LogWarning(
+                    "{device} is configured for primary stream audio only. Audio from {input} does not match its video source, leaving audio unchanged",
+                    receiver.Key,
+                    (input as IKeyed)?.Key ?? input
+                );
+            }
         }
 
         if (signalType.HasFlag(eRoutingSignalType.Usb))

@@ -26,6 +26,13 @@ public class NvxDeviceProperties
     public bool DisableOutputOnNoStream { get; set; }
     public string DefaultMulticastSource { get; set; }
     public NvxEnableMatchingProperties EnableMatching { get; set; }
+
+    /// <summary>
+    /// Audio behavior for the endpoint. Valid values: "auto" (default) or "primaryOnly".
+    /// "primaryOnly" restricts the device to the audio carried in its primary stream and
+    /// never selects the secondary audio (NAX/AES67) stream.
+    /// </summary>
+    public string AudioMode { get; set; }
 }
 
 public class NvxEnableMatchingProperties
@@ -50,6 +57,25 @@ public class NvxMockDeviceProperties : BaseStreamingDeviceProperties
 
 internal static class NvxDevicePropertiesExt
 {
+    public const string AutoAudioMode = "auto";
+    public const string PrimaryOnlyAudioMode = "primaryOnly";
+
+    /// <summary>
+    /// True if audioMode is unset or one of the supported values
+    /// </summary>
+    public static bool IsValidAudioMode(this NvxDeviceProperties props)
+    {
+        return string.IsNullOrEmpty(props.AudioMode) ||
+                    props.AudioMode.Equals(AutoAudioMode, StringComparison.OrdinalIgnoreCase) ||
+                    props.AudioMode.Equals(PrimaryOnlyAudioMode, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsPrimaryAudioOnly(this NvxDeviceProperties props)
+    {
+        return !string.IsNullOrEmpty(props.AudioMode) &&
+                    props.AudioMode.Equals(PrimaryOnlyAudioMode, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool DeviceIsTransmitter(this NvxDeviceProperties props)
     {
         return !string.IsNullOrEmpty(props.Mode) &&
