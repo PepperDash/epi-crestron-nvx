@@ -19,6 +19,8 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
 {
     private static readonly NvxGlobalRouter _instance = new();
 
+    private readonly NaxAudioCheck _naxAudioCheck = new();
+
     public const string InstanceKey = "NvxRouter";
     public const string RouteOff = "$off";
     public const string NoSourceText = "No Source";
@@ -148,7 +150,7 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
         if (routeVideo)
         {
             if (!routeAudio)
-                HoldAudio(receiver);
+                _naxAudioCheck.Change(() => HoldAudio(receiver));
 
             // Given audio as well, the primary stream router selects primary stream audio just before
             // the secondary router selects NAX, and a receiver can settle on either one. So it is
@@ -165,12 +167,18 @@ public class NvxGlobalRouter : EssentialsDevice, IRoutingMidpointWithFeedback, I
 
         if (routeAudio)
         {
-            SecondaryAudioRouter.ExecuteSwitch(input, receiver, eRoutingSignalType.Audio);
+            _naxAudioCheck.Change(() =>
+            {
+                SecondaryAudioRouter.ExecuteSwitch(input, receiver, eRoutingSignalType.Audio);
 
-            // Clearing the NAX subscription alone would leave primary stream audio playing.
-            if (input is null && !routeVideo)
-                receiver.SetAudioToSecondaryStreamAudio();
+                // Clearing the NAX subscription alone would leave primary stream audio playing.
+                if (input is null && !routeVideo)
+                    receiver.SetAudioToSecondaryStreamAudio();
+            });
         }
+
+        if (routeVideo || routeAudio)
+            _naxAudioCheck.Watch(receiver);
 
         if (signalType.HasFlag(eRoutingSignalType.Usb))
             UsbRouter.ExecuteSwitch(input, receiver, signalType);
