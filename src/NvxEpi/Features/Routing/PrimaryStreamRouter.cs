@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Crestron.SimplSharp;
@@ -64,7 +65,23 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
     public RoutingPortCollection<RoutingInputPort> InputPorts { get; private set; }
     public RoutingPortCollection<RoutingOutputPort> OutputPorts { get; private set; }
 
-    public List<RouteSwitchDescriptor> CurrentRoutes { get; } = new();
+    // By output port key. Each receiver reports its stream on its own thread, so several can change this at once.
+    private readonly ConcurrentDictionary<string, RouteSwitchDescriptor> _routes = new();
+
+    /// <summary>
+    /// The routes at this moment. A copy, so it can be read while receivers are still reporting.
+    /// </summary>
+    public List<RouteSwitchDescriptor> CurrentRoutes => _routes.Values.ToList();
+
+    private RouteSwitchDescriptor SetRoute(RoutingOutputPort outputPort, RoutingInputPort inputPort) =>
+        _routes.AddOrUpdate(
+            outputPort.Key,
+            _ => new RouteSwitchDescriptor(outputPort, inputPort),
+            (_, route) =>
+            {
+                route.InputPort = inputPort;
+                return route;
+            });
 
     public void ExecuteSwitch(
         object inputSelector,
@@ -130,10 +147,6 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
 
     private void UpdateCurrentRoutes(IStream tx, IStream rx)
     {
-        RouteSwitchDescriptor descriptor;
-
-        descriptor = GetRouteDescriptorByOutputPort(rx);
-
         var inputPort = GetRoutingInputPortForSelector(tx);
 
         var outputPort = GetRoutingOutputPortForSelector(rx);
@@ -149,31 +162,10 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             return;
         }
 
-        if (descriptor is null && outputPort is not null)
-        {
-            descriptor = new(outputPort, inputPort);
+        // Set it first: ?.Invoke skips its arguments when nothing is subscribed.
+        var route = SetRoute(outputPort, inputPort);
 
-            CurrentRoutes.Add(descriptor);
-        }
-        else
-        {
-            descriptor.InputPort = inputPort;
-        }
-
-        RouteChanged?.Invoke(this, descriptor);
-    }
-
-    private RouteSwitchDescriptor GetRouteDescriptorByOutputPort(IStream rx)
-    {
-        return CurrentRoutes.FirstOrDefault(rd =>
-        {
-            if (rd.OutputPort?.Selector is not IStream selector)
-            {
-                return false;
-            }
-
-            return selector.Key == rx.Key;
-        });
+        RouteChanged?.Invoke(this, route);
     }
 
     private RoutingInputPort GetRoutingInputPortForSelector(IStream tx)
@@ -295,9 +287,12 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                         currentUrl
                     );
 
-                    var existingRoute = CurrentRoutes.FirstOrDefault(
-                        (cr) => (cr.OutputPort.Selector as IKeyed)?.Key == device.Key
-                    );
+                    var outputPort = GetRoutingOutputPortForSelector(device);
+
+                    RouteSwitchDescriptor existingRoute = null;
+
+                    if (outputPort != null)
+                        _routes.TryGetValue(outputPort.Key, out existingRoute);
 
                     if (string.IsNullOrEmpty(currentUrl) && existingRoute != null)
                     {
@@ -308,7 +303,7 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                             existingRoute
                         );
 
-                        CurrentRoutes.Remove(existingRoute);
+                        _routes.TryRemove(outputPort.Key, out _);
 
                         RouteChanged?.Invoke(this, null);
                         break;
@@ -343,19 +338,11 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                             existingRoute
                         );
 
-                        CurrentRoutes.Remove(existingRoute);
+                        _routes.TryRemove(outputPort.Key, out _);
 
                         RouteChanged?.Invoke(this, null);
 
                         break;
-                    }
-
-                    if (existingRoute != null)
-                    {
-                        existingRoute.InputPort = inputPort;
-
-                        RouteChanged?.Invoke(this, existingRoute);
-                        return;
                     }
 
                     if (inputPort == null)
@@ -369,10 +356,6 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                         return;
                     }
 
-                    var outputPort = OutputPorts.FirstOrDefault(op =>
-                        (op.Selector as IKeyed)?.Key == device.Key
-                    );
-
                     if (outputPort == null)
                     {
                         Debug.LogMessage(
@@ -384,9 +367,8 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                         break;
                     }
 
-                    var route = new RouteSwitchDescriptor(outputPort, inputPort);
-
-                    CurrentRoutes.Add(route);
+                    // Set it first: ?.Invoke skips its arguments when nothing is subscribed.
+                    var route = SetRoute(outputPort, inputPort);
 
                     RouteChanged?.Invoke(this, route);
 
