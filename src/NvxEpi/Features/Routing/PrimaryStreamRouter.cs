@@ -56,9 +56,33 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingMidpointWithFeedbac
                 );
 
                 input.FeedbackMatchObject = tx.Hardware.Control.ServerUrlFeedback.StringValue;
+                AddRoutesWaitingFor(input);
             };
 
             input.FeedbackMatchObject = tx.Hardware.Control.ServerUrlFeedback.StringValue;
+            AddRoutesWaitingFor(input);
+        }
+    }
+
+    /// <summary>
+    /// Adds the route of each receiver that reported this transmitter's stream before the transmitter had
+    /// reported it, as happens when a program starts with routes already up.
+    /// </summary>
+    /// <remarks>Only receivers with no route listed: one listed as cleared may still report its old stream.</remarks>
+    private void AddRoutesWaitingFor(RoutingInputPort inputPort)
+    {
+        if (inputPort.FeedbackMatchObject is not string url || string.IsNullOrEmpty(url))
+            return;
+
+        foreach (var outputPort in OutputPorts)
+        {
+            if (outputPort.Selector is not IStreamWithHardware rx
+                || _routes.ContainsKey(outputPort.Key)
+                || rx.Hardware.Control.ServerUrlFeedback.StringValue != url)
+                continue;
+
+            this.LogDebug("{rx} was already receiving {tx}", rx.Key, inputPort.Key);
+            RouteChanged?.Invoke(this, SetRoute(outputPort, inputPort));
         }
     }
 
