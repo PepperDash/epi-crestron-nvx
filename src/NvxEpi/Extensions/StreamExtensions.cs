@@ -64,6 +64,13 @@ public static class StreamExtensions
         {
             CancelPendingRoute(device);
             device.LogDebug("Clearing stream");
+
+            // After a program restart the receiver can still have a stream this program never set. The join
+            // is empty already, so make the clear a change or it may not be sent.
+            var current = device.Hardware.Control.ServerUrlFeedback.StringValue;
+            if (!string.IsNullOrEmpty(current) && string.IsNullOrEmpty(device.Hardware.Control.ServerUrl.StringValue))
+                device.Hardware.Control.ServerUrl.StringValue = current;
+
             device.Hardware.Control.ServerUrl.StringValue = string.Empty;
             device.DisableVideoOutputIfConfigured();
         }
