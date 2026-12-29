@@ -162,7 +162,10 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
             return;
         }
 
-        RouteChanged?.Invoke(this, SetRoute(outputPort, inputPort));
+        // Set it first: ?.Invoke skips its arguments when nothing is subscribed.
+        var route = SetRoute(outputPort, inputPort);
+
+        RouteChanged?.Invoke(this, route);
     }
 
     private RoutingInputPort GetRoutingInputPortForSelector(IStream tx)
@@ -364,7 +367,10 @@ public class PrimaryStreamRouter : EssentialsDevice, IRoutingWithFeedback
                         break;
                     }
 
-                    RouteChanged?.Invoke(this, SetRoute(outputPort, inputPort));
+                    // Set it first: ?.Invoke skips its arguments when nothing is subscribed.
+                    var route = SetRoute(outputPort, inputPort);
+
+                    RouteChanged?.Invoke(this, route);
 
                     break;
                 }
